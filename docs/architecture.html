@@ -1,0 +1,593 @@
+<title>Lean RAG Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+  :root {
+    --bg: #f5f6f3; --panel: #ffffff; --ink: #1c211f; --muted: #5d6762; --line: #d3d9d4;
+    --accent: #2f5d50; --accent-soft: #e2ebe7; --warn: #8f5400; --warn-soft: #f6ead6;
+    --err: #a3261c; --err-soft: #f7e3e0; --code: #eef1ee;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #131614; --panel: #1b1f1d; --ink: #e8ebe7; --muted: #9ba49f; --line: #343b37;
+      --accent: #80b9a5; --accent-soft: #1e2d28; --warn: #e2a64c; --warn-soft: #362a17;
+      --err: #f0877b; --err-soft: #3a211e; --code: #232826;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131614; --panel: #1b1f1d; --ink: #e8ebe7; --muted: #9ba49f; --line: #343b37;
+    --accent: #80b9a5; --accent-soft: #1e2d28; --warn: #e2a64c; --warn-soft: #362a17;
+    --err: #f0877b; --err-soft: #3a211e; --code: #232826;
+  }
+
+  body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--sans); padding-inline: 16px; padding-block: 0 64px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header.top { padding-block: 40px 8px; }
+  .eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  h1 { font: 600 clamp(30px, 5vw, 44px)/1.05 var(--cond); margin: 10px 0 12px; text-wrap: balance; letter-spacing: -.01em; }
+  h2 { font: 600 24px/1.2 var(--cond); margin: 0 0 6px; text-wrap: balance; }
+  h3 { font: 600 16px/1.3 var(--cond); margin: 0 0 6px; letter-spacing: .01em; }
+  p { margin: 0 0 12px; max-width: 70ch; }
+  .lede { font-size: 17px; color: var(--ink); max-width: 72ch; }
+  .muted { color: var(--muted); }
+  code, .path { font: 13px/1.4 var(--mono); background: var(--code); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 18px 0 8px; font-size: 14px; }
+  nav.toc a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+  nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 22px 0 8px; }
+  .facts div { background: var(--panel); padding: 12px 14px; }
+  .facts b { display: block; font: 600 13px/1.3 var(--cond); color: var(--accent); letter-spacing: .02em; }
+  .facts span { font-size: 13.5px; color: var(--muted); }
+  section { padding-top: 48px; }
+  section > .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 10px; }
+  section > .head .src { font: 12px var(--mono); color: var(--muted); }
+  figure { margin: 14px 0 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .scroll { overflow-x: auto; }
+  figure svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 12px; max-width: 80ch; }
+  figcaption b { color: var(--ink); font-weight: 600; }
+
+  /* SVG vocabulary (styles live on the page, not inside the SVGs) */
+  .bx { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+  .bx-acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
+  .bx-err { fill: var(--err-soft); stroke: var(--err); stroke-width: 1.3; }
+  .bx-warn { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.2; }
+  .bx-dash { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .bx-frame { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 2 0; }
+  .bx-chip { fill: var(--code); stroke: none; }
+  .t { fill: var(--ink); font: 600 13px var(--sans); }
+  .tc { fill: var(--ink); font: 600 14px var(--cond); }
+  .s { fill: var(--muted); font: 11.5px var(--sans); }
+  .m { fill: var(--ink); font: 500 12px var(--mono); }
+  .ms { fill: var(--muted); font: 11px var(--mono); }
+  .acc { fill: var(--accent); }
+  .errt { fill: var(--err); }
+  .lbl { fill: var(--ink); font: 11.5px var(--sans); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  .lbl-m { fill: var(--muted); font: 11px var(--sans); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  .e { fill: none; stroke: var(--ink); stroke-width: 1.3; }
+  .e-acc { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+  .e-dash { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; }
+  .e-err { fill: none; stroke: var(--err); stroke-width: 1.4; }
+  .life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+  .ah { fill: var(--ink); }
+  .ah-acc { fill: var(--accent); }
+  .ah-mut { fill: var(--muted); }
+  .ah-err { fill: var(--err); }
+
+  .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 14px; }
+  .layer { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .layer ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .layer li { font-size: 13.5px; line-height: 1.45; }
+  .layer li code { font-size: 12px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .tablebox { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; margin-top: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font: 600 12px var(--cond); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); background: var(--bg); }
+  tr:last-child td { border-bottom: 0; }
+  td .path { font-size: 12px; }
+  .verb { font: 500 12px var(--mono); color: var(--accent); }
+
+  .findings { display: grid; gap: 10px; margin-top: 14px; }
+  .finding { display: grid; grid-template-columns: 92px 1fr; gap: 4px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .finding h3 { margin: 0; font-size: 15px; }
+  .finding p { margin: 2px 0 0; font-size: 14px; color: var(--muted); max-width: none; }
+  .pill { align-self: start; justify-self: start; font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 5px 8px; border-radius: 99px; }
+  .pill.bug { color: var(--err); background: var(--err-soft); }
+  .pill.risk { color: var(--warn); background: var(--warn-soft); }
+  .pill.drift { color: var(--muted); background: var(--code); }
+  @media (max-width: 560px) { .finding { grid-template-columns: 1fr; } }
+  .group-title { font: 600 13px var(--cond); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 22px 0 0; }
+  footer { margin-top: 48px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+  @media (prefers-reduced-motion: no-preference) { nav.toc a { transition: color .15s, border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">lean-rag · as built · Phases 0–1</div>
+    <h1>Lean RAG Architecture</h1>
+    <p class="lede">One FastAPI process answers questions and, by default, also runs the ingestion worker. Postgres with pgvector holds everything durable: vectors, documents, the job queue and chat history. Answers stream from an in-memory event log that clients can reconnect to by event id. Everything below comes from reading the code under <code>lean-rag/app</code>. References are <span class="path">path:line</span>.</p>
+    <div class="facts">
+      <div><b>Processes</b><span>API (uvicorn :8000) + optional standalone worker; Postgres :5433</span></div>
+      <div><b>Storage</b><span>6 tables · <code>halfvec</code> + one HNSW index per embedding dim</span></div>
+      <div><b>Streaming</b><span>asyncio task per answer → EventLog → SSE, resumable by id</span></div>
+      <div><b>Models</b><span>Ollama <code>/v1</code> by default · Anthropic optional</span></div>
+    </div>
+    <nav class="toc" aria-label="Sections">
+      <a href="#topology">Runtime topology</a><a href="#ingest">Ingestion</a><a href="#chat">Chat pipeline</a>
+      <a href="#streaming">Event log &amp; resume</a><a href="#data">Data model</a><a href="#layers">Modules</a>
+      <a href="#api">HTTP API</a><a href="#findings">Findings</a>
+    </nav>
+  </header>
+
+  <!-- ============================================================ TOPOLOGY -->
+  <section id="topology">
+    <div class="head"><h2>Runtime topology</h2><span class="src">main.py:30-84 · docker-compose.yml</span></div>
+    <p>With default settings, <code>make dev</code> starts all of this in one process. The worker can also run on its own (<code>python -m app.worker</code>, or the compose <code>worker</code> service). The two workers then share the queue safely because each job is claimed with <code>SKIP LOCKED</code>.</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1000 470" role="img" aria-label="Browser talks to the API process; inside it, routes start chat tasks that append to an in-memory event hub which feeds SSE; chat tasks and the ingest worker use shared provider adapters and Postgres; providers call Ollama or Anthropic.">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a1m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-mut" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <!-- browser -->
+        <rect class="bx" x="20" y="62" width="130" height="78" rx="6"/>
+        <text class="tc" x="85" y="90" text-anchor="middle">Browser</text>
+        <text class="ms" x="85" y="108" text-anchor="middle">web/index.html</text>
+        <text class="s" x="85" y="126" text-anchor="middle">fetch + EventSource</text>
+        <path class="e" d="M150,99 H218" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="184" y="91" text-anchor="middle">REST</text>
+        <text class="lbl-m" x="184" y="116" text-anchor="middle">SSE</text>
+
+        <!-- API frame -->
+        <rect class="bx-frame" x="200" y="36" width="420" height="414" rx="10"/>
+        <text class="m acc" x="214" y="56">API process · uvicorn :8000</text>
+
+        <rect class="bx" x="220" y="72" width="380" height="54" rx="6"/>
+        <text class="t" x="410" y="95" text-anchor="middle">HTTP routes</text>
+        <text class="ms" x="410" y="113" text-anchor="middle">routes_kb · routes_chat · routes_health</text>
+
+        <rect class="bx" x="220" y="155" width="170" height="100" rx="6"/>
+        <text class="t" x="305" y="180" text-anchor="middle">EventHub</text>
+        <text class="s" x="305" y="199" text-anchor="middle">one EventLog per message</text>
+        <text class="s" x="305" y="215" text-anchor="middle">asyncio.Condition wake-ups</text>
+        <text class="s" x="305" y="231" text-anchor="middle">closed logs dropped after 600 s</text>
+
+        <rect class="bx-acc" x="430" y="155" width="170" height="100" rx="6"/>
+        <text class="t" x="515" y="180" text-anchor="middle">ChatService</text>
+        <text class="s" x="515" y="199" text-anchor="middle">one asyncio.Task per answer</text>
+        <text class="s" x="515" y="215" text-anchor="middle">search → … → generate</text>
+        <text class="s" x="515" y="231" text-anchor="middle">stop = task.cancel()</text>
+
+        <path class="e" d="M515,126 V153" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="523" y="144">start_turn · stop</text>
+        <path class="e" d="M305,155 V128" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="297" y="144" text-anchor="end">SSE read(after N)</text>
+        <path class="e" d="M430,205 H392" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="411" y="198" text-anchor="middle">append</text>
+
+        <rect class="bx" x="220" y="282" width="170" height="64" rx="6"/>
+        <text class="t" x="305" y="307" text-anchor="middle">asyncpg pool</text>
+        <text class="s" x="305" y="326" text-anchor="middle">1–10 conns · pgvector codecs</text>
+
+        <rect class="bx-dash" x="430" y="278" width="170" height="72" rx="6"/>
+        <text class="t" x="515" y="300" text-anchor="middle">Ingest worker</text>
+        <text class="s" x="515" y="318" text-anchor="middle">in-process by default</text>
+        <text class="ms" x="515" y="335" text-anchor="middle">or python -m app.worker</text>
+
+        <rect class="bx" x="220" y="376" width="380" height="54" rx="6"/>
+        <text class="t" x="410" y="398" text-anchor="middle">Provider adapters</text>
+        <text class="s" x="410" y="416" text-anchor="middle">LLM · small LLM · Embedder · Reranker  (factory.py)</text>
+
+        <path class="e" d="M430,245 H410 V374" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="404" y="366" text-anchor="end">embed query · stream LLM</text>
+        <path class="e" d="M515,350 V374" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="523" y="366">embed chunks</text>
+
+        <!-- postgres -->
+        <rect class="bx" x="680" y="36" width="300" height="306" rx="8"/>
+        <text class="tc" x="830" y="60" text-anchor="middle">Postgres 16 + pgvector 0.8</text>
+        <text class="s" x="830" y="77" text-anchor="middle">:5433 · vectors, metadata, queue, chat in one DB</text>
+        <line class="life" x1="696" y1="90" x2="964" y2="90"/>
+        <text class="m" x="698" y="112">knowledge_bases</text><text class="s" x="698" y="127">bound to one embedding model + dim</text>
+        <text class="m" x="698" y="150">documents</text><text class="s" x="698" y="165">queued → processing → ready | failed</text>
+        <text class="m acc" x="698" y="188">chunks</text><text class="s" x="698" y="203">halfvec · HNSW index per dim</text>
+        <text class="m" x="698" y="226">jobs</text><text class="s" x="698" y="241">queue claimed with SKIP LOCKED</text>
+        <text class="m" x="698" y="264">sessions · messages</text><text class="s" x="698" y="279">streaming → done | stopped | failed</text>
+        <text class="m" x="698" y="306">NOTIFY jobs_new</text><text class="s" x="698" y="321">sent on upload commit, wakes the worker</text>
+
+        <path class="e" d="M600,99 H678" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="640" y="91" text-anchor="middle">CRUD</text>
+        <path class="e" d="M600,195 H678" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="640" y="187" text-anchor="middle">search</text>
+        <text class="lbl-m" x="640" y="212" text-anchor="middle">persist</text>
+        <path class="e" d="M600,300 H678" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="640" y="292" text-anchor="middle">claim</text>
+        <text class="lbl-m" x="640" y="317" text-anchor="middle">LISTEN</text>
+
+        <!-- models -->
+        <rect class="bx" x="680" y="360" width="300" height="90" rx="8"/>
+        <text class="tc" x="830" y="382" text-anchor="middle">Model endpoints</text>
+        <text class="s" x="830" y="400" text-anchor="middle">Ollama /v1 · gemma4:e4b · nomic-embed-text 768-d</text>
+        <text class="s" x="830" y="416" text-anchor="middle">Anthropic Messages API · optional (LLM__KIND)</text>
+        <text class="s" x="830" y="432" text-anchor="middle">Reranker (TEI / Cohere) · wired, not in pipeline</text>
+        <path class="e" d="M600,403 H678" marker-end="url(#a1)"/>
+        <text class="lbl-m" x="640" y="395" text-anchor="middle">HTTP</text>
+      </svg>
+      </div>
+      <figcaption><b>Generation runs apart from delivery.</b> A chat task keeps writing to its EventLog whether or not a browser is connected. The SSE route only reads that log from an offset. Chat tasks and the in-process worker share the same embedder client and the same 10-connection pool (<span class="path">main.py:54-58</span>).</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ INGEST -->
+  <section id="ingest">
+    <div class="head"><h2>Ingestion: upload to searchable chunks</h2><span class="src">routes_kb.py:80-126 · worker.py:77-125 · ingest/index.py:41-108</span></div>
+    <p>An upload returns 202 as soon as the file is on disk and a job row is committed. Parsing, chunking, embedding and indexing happen in the worker, which advances <code>jobs.stage</code> and sends a heartbeat every 10 s.</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1000 590" role="img" aria-label="Sequence: client uploads, API streams file to disk and hashes it, checks for duplicates, inserts document and job and notifies; worker claims job, parses file, chunks, embeds, and writes chunks and index in Postgres; client polls status.">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a2m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-mut" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-acc" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <!-- lanes -->
+        <g>
+          <rect class="bx" x="20" y="18" width="100" height="36" rx="6"/><text class="t" x="70" y="41" text-anchor="middle">Client</text>
+          <rect class="bx" x="180" y="18" width="100" height="36" rx="6"/><text class="t" x="230" y="41" text-anchor="middle">API</text>
+          <rect class="bx" x="340" y="18" width="100" height="36" rx="6"/><text class="t" x="390" y="41" text-anchor="middle">Disk</text>
+          <rect class="bx" x="520" y="18" width="100" height="36" rx="6"/><text class="t" x="570" y="41" text-anchor="middle">Postgres</text>
+          <rect class="bx-acc" x="710" y="18" width="100" height="36" rx="6"/><text class="t" x="760" y="41" text-anchor="middle">Worker</text>
+          <rect class="bx" x="870" y="18" width="100" height="36" rx="6"/><text class="t" x="920" y="41" text-anchor="middle">Embedder</text>
+          <line class="life" x1="70" y1="54" x2="70" y2="580"/>
+          <line class="life" x1="230" y1="54" x2="230" y2="580"/>
+          <line class="life" x1="390" y1="54" x2="390" y2="580"/>
+          <line class="life" x1="570" y1="54" x2="570" y2="580"/>
+          <line class="life" x1="760" y1="54" x2="760" y2="580"/>
+          <line class="life" x1="920" y1="54" x2="920" y2="580"/>
+        </g>
+        <rect class="bx-acc" x="754" y="340" width="12" height="178" rx="2"/>
+
+        <path class="e" d="M70,92 H228" marker-end="url(#a2)"/>
+        <text class="lbl" x="150" y="85" text-anchor="middle">POST /kb/{id}/documents</text>
+
+        <rect class="bx-warn" x="240" y="104" width="230" height="26" rx="4"/>
+        <text class="s" x="355" y="121" text-anchor="middle">size limit → 413 · type allowlist → 415</text>
+
+        <path class="e" d="M230,160 H388" marker-end="url(#a2)"/>
+        <text class="lbl" x="310" y="153" text-anchor="middle">stream 1 MiB chunks · SHA-256</text>
+
+        <path class="e" d="M230,200 H568" marker-end="url(#a2)"/>
+        <text class="lbl" x="400" y="193" text-anchor="middle">same hash in this KB? → return existing (duplicate)</text>
+
+        <path class="e-acc" d="M230,240 H568" marker-end="url(#a2a)"/>
+        <text class="lbl" x="400" y="233" text-anchor="middle">one txn: INSERT document(queued) + job · NOTIFY jobs_new</text>
+
+        <path class="e-dash" d="M230,275 H72" marker-end="url(#a2m)"/>
+        <text class="lbl-m" x="150" y="268" text-anchor="middle">202 · document</text>
+
+        <path class="e-dash" d="M570,312 H758" marker-end="url(#a2m)"/>
+        <text class="lbl-m" x="665" y="305" text-anchor="middle">NOTIFY (or 5 s idle poll)</text>
+
+        <path class="e-acc" d="M754,350 H572" marker-end="url(#a2a)"/>
+        <text class="lbl" x="665" y="343" text-anchor="middle">claim · FOR UPDATE SKIP LOCKED</text>
+
+        <path class="e" d="M754,390 H392" marker-end="url(#a2)"/>
+        <text class="lbl" x="575" y="383" text-anchor="middle">parse → Markdown → NFC normalize  (to_thread)</text>
+
+        <rect class="bx-warn" x="776" y="410" width="200" height="26" rx="4"/>
+        <text class="s" x="876" y="427" text-anchor="middle">chunk_fixed 800 / 100, exact offsets</text>
+
+        <path class="e" d="M766,462 H918" marker-end="url(#a2)"/>
+        <text class="lbl" x="842" y="455" text-anchor="middle">embed(chunks, document)</text>
+
+        <path class="e-acc" d="M754,508 H572" marker-end="url(#a2a)"/>
+        <text class="lbl" x="665" y="496" text-anchor="middle">ensure HNSW(dim) · bind KB model</text>
+        <text class="lbl" x="665" y="524" text-anchor="middle">COPY chunks · status = ready</text>
+
+        <path class="e-dash" d="M72,560 H228" marker-end="url(#a2m)"/>
+        <text class="lbl-m" x="150" y="553" text-anchor="middle">poll status 1.5 s → 15 s</text>
+      </svg>
+      </div>
+      <figcaption><b>Failures are typed and retried.</b> Parse, embed and index errors raise <code>IngestError</code> codes such as <code>PARSE_ENCRYPTED_PDF</code>, <code>EMPTY_TEXT</code>, <code>EMBED_PROVIDER_DOWN</code> and <code>EMBED_MODEL_MISMATCH</code>. Retryable ones requeue after 5 s, then 10 s, up to 3 attempts. After that the document is marked <code>failed</code> with a code and hint (<span class="path">worker.py:111-123</span>). The highlighted bar is where the heartbeat runs. Nothing reads it yet: there is no stalled-job sweeper.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ CHAT -->
+  <section id="chat">
+    <div class="head"><h2>Chat pipeline: question to <code>complete</code></h2><span class="src">runner.py:28-153 · pipeline/core.py · stages/*</span></div>
+    <p>A turn is five stages that each update one <code>ChatContext</code>. Every stage is timed and logged by <code>trace_stage</code>. When retrieval finds nothing, the two LLM stages are skipped and a fixed decline is sent instead. The model is never asked to answer from general knowledge.</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1000 390" role="img" aria-label="Chat request creates a session and a streaming assistant row, starts a task that runs search, references, fallback, prompt and generate stages; each emits SSE events; the turn ends done, stopped by the user, or failed.">
+        <defs>
+          <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-acc" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a3e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-err" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="bx" x="40" y="18" width="220" height="52" rx="6"/>
+        <text class="m" x="150" y="40" text-anchor="middle">POST /kb/{id}/chat</text>
+        <text class="s" x="150" y="58" text-anchor="middle">202 → events_url</text>
+        <rect class="bx" x="300" y="18" width="310" height="52" rx="6"/>
+        <text class="t" x="455" y="40" text-anchor="middle">start_turn</text>
+        <text class="s" x="455" y="58" text-anchor="middle">session · user row + assistant row (streaming) · init</text>
+        <rect class="bx-acc" x="650" y="18" width="310" height="52" rx="6"/>
+        <text class="t" x="805" y="40" text-anchor="middle">run_turn task</text>
+        <text class="s" x="805" y="58" text-anchor="middle">ChatContext through the pipeline</text>
+        <path class="e" d="M260,44 H298" marker-end="url(#a3)"/>
+        <path class="e" d="M610,44 H648" marker-end="url(#a3)"/>
+        <path class="e" d="M805,70 V96 H120 V126" marker-end="url(#a3)"/>
+
+        <!-- stages -->
+        <rect class="bx" x="40" y="128" width="160" height="60" rx="6"/>
+        <text class="m" x="120" y="152" text-anchor="middle">search</text>
+        <text class="s" x="120" y="171" text-anchor="middle">embed query · top-5 cosine</text>
+        <rect class="bx" x="230" y="128" width="160" height="60" rx="6"/>
+        <text class="m" x="310" y="152" text-anchor="middle">references</text>
+        <text class="s" x="310" y="171" text-anchor="middle">number sources 1…n</text>
+        <rect class="bx-dash" x="420" y="128" width="160" height="60" rx="6"/>
+        <text class="m" x="500" y="152" text-anchor="middle">fallback</text>
+        <text class="s" x="500" y="171" text-anchor="middle">only if 0 hits · no LLM</text>
+        <rect class="bx" x="610" y="128" width="160" height="60" rx="6"/>
+        <text class="m" x="690" y="152" text-anchor="middle">prompt</text>
+        <text class="s" x="690" y="171" text-anchor="middle">system · history · sources</text>
+        <rect class="bx-acc" x="800" y="128" width="160" height="60" rx="6"/>
+        <text class="m" x="880" y="152" text-anchor="middle">generate</text>
+        <text class="s" x="880" y="171" text-anchor="middle">stream → CitationFilter</text>
+        <path class="e" d="M200,158 H228" marker-end="url(#a3)"/>
+        <path class="e" d="M390,158 H418" marker-end="url(#a3)"/>
+        <path class="e" d="M580,158 H608" marker-end="url(#a3)"/>
+        <path class="e" d="M770,158 H798" marker-end="url(#a3)"/>
+        <text class="lbl-m" x="690" y="120" text-anchor="middle">skipped on fallback</text>
+        <text class="lbl-m" x="880" y="120" text-anchor="middle">skipped on fallback</text>
+
+        <!-- emitted events -->
+        <line class="life" x1="120" y1="188" x2="120" y2="212"/>
+        <line class="life" x1="310" y1="188" x2="310" y2="212"/>
+        <line class="life" x1="500" y1="188" x2="500" y2="212"/>
+        <line class="life" x1="880" y1="188" x2="880" y2="212"/>
+        <rect class="bx-chip" x="50" y="212" width="140" height="26" rx="13"/><text class="ms" x="120" y="229" text-anchor="middle">status ×2</text>
+        <rect class="bx-chip" x="240" y="212" width="140" height="26" rx="13"/><text class="ms" x="310" y="229" text-anchor="middle">references[]</text>
+        <rect class="bx-chip" x="430" y="212" width="140" height="26" rx="13"/><text class="ms" x="500" y="229" text-anchor="middle">answer (decline)</text>
+        <rect class="bx-chip" x="790" y="212" width="180" height="26" rx="13"/><text class="ms" x="880" y="229" text-anchor="middle">status · answer{delta}*</text>
+        <text class="lbl-m" x="690" y="229" text-anchor="middle">no events</text>
+
+        <!-- outcomes -->
+        <path class="e" d="M880,238 V266"/>
+        <path class="e" d="M185,266 H815"/>
+        <path class="e-acc" d="M185,266 V294" marker-end="url(#a3a)"/>
+        <path class="e" d="M500,266 V294" marker-end="url(#a3)"/>
+        <path class="e-err" d="M815,266 V294" marker-end="url(#a3e)"/>
+        <rect class="bx-acc" x="40" y="296" width="290" height="80" rx="6"/>
+        <text class="t" x="185" y="319" text-anchor="middle">done</text>
+        <text class="s" x="185" y="339" text-anchor="middle">finalize_message(done), then</text>
+        <text class="ms" x="185" y="358" text-anchor="middle">complete{cited, usage, truncated}</text>
+        <rect class="bx" x="355" y="296" width="290" height="80" rx="6"/>
+        <text class="t" x="500" y="319" text-anchor="middle">stopped by user</text>
+        <text class="s" x="500" y="339" text-anchor="middle">CancelledError → shielded save of partial text</text>
+        <text class="ms" x="500" y="358" text-anchor="middle">complete{status: stopped}</text>
+        <rect class="bx-err" x="670" y="296" width="290" height="80" rx="6"/>
+        <text class="t" x="815" y="319" text-anchor="middle">failed</text>
+        <text class="s" x="815" y="339" text-anchor="middle">finalize(failed) · no complete event</text>
+        <text class="ms" x="815" y="358" text-anchor="middle">error{type, hint, request_id}</text>
+      </svg>
+      </div>
+      <figcaption><b><code>complete</code> is sent only after the message row is written.</b> A client that sees it can trust the database copy. The system prompt is byte-stable so providers can cache it. Sources go in the last user message, wrapped in <code>&lt;source id="n"&gt;</code> blocks, with boundary tags escaped (<span class="path">stages/prompt.py:27-60</span>). <code>CitationFilter</code> holds back half-written <code>[1</code> markers and drops numbers outside 1…n. A stopped answer keeps the citations it had already made.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ STREAMING -->
+  <section id="streaming">
+    <div class="head"><h2>Event log &amp; resume</h2><span class="src">streaming/events.py · routes_chat.py:42-89</span></div>
+    <p>Each answer has a numbered, append-only log. Readers wait on a <code>Condition</code> instead of polling. A reconnecting browser sends <code>Last-Event-ID</code>, and the route skips everything up to that id. When the log is gone (after the 10-minute GC, or a restart), the route rebuilds a short replay from the <code>messages</code> row.</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1000 290" role="img" aria-label="Live log with events 1 to 10; reader A reads from 0, reader B reconnects after 6 and resumes at 7; after the log is gone, a replay has only 4 events, so a reader reconnecting after 6 receives nothing.">
+        <defs>
+          <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-acc" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <text class="m acc" x="40" y="28">live EventLog · one message</text>
+        <g>
+          <rect class="bx" x="40"  y="40" width="88" height="50" rx="5"/><text class="ms" x="84"  y="58" text-anchor="middle">#1</text><text class="m" x="84"  y="78" text-anchor="middle">init</text>
+          <rect class="bx" x="132" y="40" width="88" height="50" rx="5"/><text class="ms" x="176" y="58" text-anchor="middle">#2</text><text class="m" x="176" y="78" text-anchor="middle">status</text>
+          <rect class="bx" x="224" y="40" width="88" height="50" rx="5"/><text class="ms" x="268" y="58" text-anchor="middle">#3</text><text class="m" x="268" y="78" text-anchor="middle">status</text>
+          <rect class="bx" x="316" y="40" width="88" height="50" rx="5"/><text class="ms" x="360" y="58" text-anchor="middle">#4</text><text class="m" x="360" y="78" text-anchor="middle">refs</text>
+          <rect class="bx" x="408" y="40" width="88" height="50" rx="5"/><text class="ms" x="452" y="58" text-anchor="middle">#5</text><text class="m" x="452" y="78" text-anchor="middle">status</text>
+          <rect class="bx" x="500" y="40" width="88" height="50" rx="5"/><text class="ms" x="544" y="58" text-anchor="middle">#6</text><text class="m" x="544" y="78" text-anchor="middle">answer</text>
+          <rect class="bx-acc" x="592" y="40" width="88" height="50" rx="5"/><text class="ms" x="636" y="58" text-anchor="middle">#7</text><text class="m" x="636" y="78" text-anchor="middle">answer</text>
+          <rect class="bx-acc" x="684" y="40" width="88" height="50" rx="5"/><text class="ms" x="728" y="58" text-anchor="middle">#8</text><text class="m" x="728" y="78" text-anchor="middle">answer</text>
+          <rect class="bx-acc" x="776" y="40" width="88" height="50" rx="5"/><text class="ms" x="820" y="58" text-anchor="middle">#9</text><text class="m" x="820" y="78" text-anchor="middle">status</text>
+          <rect class="bx-acc" x="868" y="40" width="88" height="50" rx="5"/><text class="ms" x="912" y="58" text-anchor="middle">#10</text><text class="m" x="912" y="78" text-anchor="middle">complete</text>
+        </g>
+        <path class="e" d="M40,108 H954" marker-end="url(#a4)"/>
+        <text class="s" x="40" y="126">reader A · ?from=0 → #1 … #10, then the log closes and the stream ends</text>
+        <path class="e-acc" d="M592,146 H954" marker-end="url(#a4a)"/>
+        <text class="s" x="592" y="164">reader B · reconnects with Last-Event-ID: 6 → resumes at #7</text>
+
+        <line class="life" x1="40" y1="186" x2="956" y2="186"/>
+        <text class="m errt" x="40" y="210">log gone → replay rebuilt from the messages row</text>
+        <rect class="bx-err" x="40"  y="222" width="88" height="50" rx="5"/><text class="ms" x="84"  y="240" text-anchor="middle">#1</text><text class="m" x="84"  y="260" text-anchor="middle">init</text>
+        <rect class="bx-err" x="132" y="222" width="88" height="50" rx="5"/><text class="ms" x="176" y="240" text-anchor="middle">#2</text><text class="m" x="176" y="260" text-anchor="middle">refs</text>
+        <rect class="bx-err" x="224" y="222" width="88" height="50" rx="5"/><text class="ms" x="268" y="240" text-anchor="middle">#3</text><text class="m" x="268" y="260" text-anchor="middle">answer</text>
+        <rect class="bx-err" x="316" y="222" width="88" height="50" rx="5"/><text class="ms" x="360" y="240" text-anchor="middle">#4</text><text class="m" x="360" y="260" text-anchor="middle">complete</text>
+        <text class="s errt" x="430" y="242">reader B reconnects with Last-Event-ID: 6 → nothing is &gt; 4 → empty stream,</text>
+        <text class="s errt" x="430" y="260">and EventSource retries every 2 s indefinitely (confirmed bug, routes_chat.py:59)</text>
+      </svg>
+      </div>
+      <figcaption><b>The replay renumbers events, which breaks resume.</b> Live ids and replay ids come from different sequences, so a client that saw more than the replay has gets an empty stream or a gap. A fix is to give replayed events ids beyond any live id, or to send the whole replay whenever the log is missing.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ DATA -->
+  <section id="data">
+    <div class="head"><h2>Data model</h2><span class="src">store/migrations/0001_init.sql · store/db.py:52-61</span></div>
+    <p>Every foreign key cascades, so deleting a knowledge base removes its documents, chunks, jobs, sessions and messages in one statement. The route then deletes the files. The vector column has no fixed size. Each dimension gets its own partial HNSW index, and queries must cast to the same expression for the index to be used.</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1000 340" role="img" aria-label="knowledge_bases has many documents, jobs and sessions; documents have many chunks and jobs; sessions have many messages; all foreign keys cascade.">
+        <defs>
+          <marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="bx-acc" x="40" y="118" width="220" height="104" rx="6"/>
+        <text class="m" x="56" y="142">knowledge_bases</text>
+        <text class="s" x="56" y="163">id · name · description</text>
+        <text class="s" x="56" y="181">embedding_model</text>
+        <text class="s" x="56" y="199">embedding_dim (set on first index)</text>
+
+        <rect class="bx" x="360" y="18" width="240" height="112" rx="6"/>
+        <text class="m" x="376" y="42">documents</text>
+        <text class="s" x="376" y="63">status · error_code · error_message</text>
+        <text class="s" x="376" y="81">file_hash (dedup; index not unique)</text>
+        <text class="s" x="376" y="99">storage_path · chunk_count</text>
+        <text class="s" x="376" y="117">kb_id → CASCADE</text>
+
+        <rect class="bx" x="700" y="18" width="260" height="130" rx="6"/>
+        <text class="m acc" x="716" y="42">chunks</text>
+        <text class="s" x="716" y="63">content · index_text (= content today)</text>
+        <text class="s" x="716" y="81">start_at / end_at offsets</text>
+        <text class="s" x="716" y="99">embedding halfvec · dim · model</text>
+        <text class="s" x="716" y="117">HNSW per dim, built on demand</text>
+        <text class="s" x="716" y="135">UNIQUE (document_id, chunk_index)</text>
+
+        <rect class="bx" x="360" y="158" width="240" height="86" rx="6"/>
+        <text class="m" x="376" y="182">jobs</text>
+        <text class="s" x="376" y="203">status · stage · attempt / max 3</text>
+        <text class="s" x="376" y="221">run_after · heartbeat_at (unread)</text>
+        <text class="s" x="376" y="239">partial index WHERE queued</text>
+
+        <rect class="bx" x="360" y="266" width="240" height="60" rx="6"/>
+        <text class="m" x="376" y="290">sessions</text>
+        <text class="s" x="376" y="311">kb_id · title (not set yet)</text>
+
+        <rect class="bx" x="700" y="200" width="260" height="126" rx="6"/>
+        <text class="m" x="716" y="224">messages</text>
+        <text class="s" x="716" y="245">role · content · status</text>
+        <text class="s" x="716" y="263">refs · cited · usage · timeline (jsonb)</text>
+        <text class="s" x="716" y="281">is_fallback · truncated · error</text>
+        <text class="s" x="716" y="299">request_id</text>
+        <text class="s" x="716" y="317">partial index WHERE streaming</text>
+
+        <path class="e" d="M260,142 H310 V74 H358" marker-end="url(#a5)"/>
+        <path class="e" d="M260,180 H320 V201 H358" marker-end="url(#a5)"/>
+        <path class="e" d="M260,206 H300 V296 H358" marker-end="url(#a5)"/>
+        <path class="e" d="M600,74 H698" marker-end="url(#a5)"/>
+        <path class="e" d="M480,130 V156" marker-end="url(#a5)"/>
+        <path class="e" d="M600,296 H698" marker-end="url(#a5)"/>
+        <text class="lbl-m" x="649" y="66" text-anchor="middle">1 : n</text>
+        <text class="lbl-m" x="649" y="288" text-anchor="middle">1 : n</text>
+        <text class="lbl-m" x="488" y="148">1 : n</text>
+      </svg>
+      </div>
+      <figcaption><b>Arrows point from parent to child; every one is <code>ON DELETE CASCADE</code>.</b> <code>chunks</code> and <code>jobs</code> also carry <code>kb_id</code> directly, so a search can filter by knowledge base without joining <code>documents</code> (<span class="path">store/search.py:76-87</span>).</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ LAYERS -->
+  <section id="layers">
+    <div class="head"><h2>Modules by layer</h2><span class="src">lean-rag/app</span></div>
+    <div class="layers">
+      <div class="layer"><h3>API</h3><ul>
+        <li><code>routes_kb.py</code>: knowledge bases, upload, status, raw search</li>
+        <li><code>routes_chat.py</code>: chat start, SSE (live or replay), stop, sessions</li>
+        <li><code>routes_health.py</code>: <code>/health</code> and the provider doctor</li>
+        <li><code>envelope.py</code> · <code>errors.py</code>: <code>{ok,data,meta}</code> and typed errors with hints</li>
+        <li><code>upload_limit.py</code>: body-size limit before multipart parsing</li>
+      </ul></div>
+      <div class="layer"><h3>Pipeline</h3><ul>
+        <li><code>core.py</code>: <code>ChatContext</code>, <code>Stage</code>, <code>Builder.add / add_if</code></li>
+        <li><code>runner.py</code>: <code>ChatService</code>, <code>run_turn</code>, the terminal events</li>
+        <li><code>stages/</code>: search, references + prompt, fallback + generate</li>
+        <li><code>citations.py</code>: streaming <code>[n]</code> filter</li>
+      </ul></div>
+      <div class="layer"><h3>Ingest</h3><ul>
+        <li><code>parse.py</code>: PDF via pymupdf4llm, Office/HTML via markitdown</li>
+        <li><code>normalize.py</code>: encoding detection (incl. cp1258), NFC, control chars</li>
+        <li><code>chunk/fixed.py</code>: 800 / 100 chunks with exact offsets</li>
+        <li><code>index.py</code> · <code>worker.py</code>: job loop and the four stages</li>
+      </ul></div>
+      <div class="layer"><h3>Providers</h3><ul>
+        <li><code>base.py</code>: LLM / Embedder / Reranker protocols, <code>ProviderError</code> kinds</li>
+        <li><code>openai_compat.py</code>: Ollama, OpenAI, vLLM, TEI and Cohere-style rerank</li>
+        <li><code>anthropic_llm.py</code>: cached system block, per-model thinking rules</li>
+        <li><code>factory.py</code> · <code>doctor.py</code>: wiring and health hints</li>
+      </ul></div>
+      <div class="layer"><h3>Store &amp; streaming</h3><ul>
+        <li><code>db.py</code>: pool, <code>ensure_hnsw_index(dim)</code></li>
+        <li><code>repo.py</code>: all SQL · <code>search.py</code>: kNN with <code>SET LOCAL hnsw.*</code></li>
+        <li><code>migrate.py</code>: numbered SQL files, advisory lock</li>
+        <li><code>streaming/events.py</code>: <code>EventLog</code>, <code>EventHub</code></li>
+      </ul></div>
+      <div class="layer"><h3>Cross-cutting</h3><ul>
+        <li><code>config.py</code>: pydantic-settings, nested <code>LLM__*</code>, <code>EMBED__*</code></li>
+        <li><code>obs.py</code>: JSON logs, request id, <code>trace_stage</code></li>
+        <li><code>lang.py</code>: vi/en/CJK detection; the answer follows the question</li>
+        <li><code>prompts/chat.yaml</code>: system, source template, localized fallbacks</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ API -->
+  <section id="api">
+    <div class="head"><h2>HTTP API</h2><span class="src">FastAPI also serves /docs</span></div>
+    <div class="tablebox">
+      <table>
+        <thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Handler</th></tr></thead>
+        <tbody>
+          <tr><td class="verb">POST</td><td><code>/kb</code></td><td>Create a knowledge base</td><td><span class="path">routes_kb.py:37</span></td></tr>
+          <tr><td class="verb">GET</td><td><code>/kb</code> · <code>/kb/{id}</code></td><td>List (with document count) · get</td><td><span class="path">routes_kb.py:42,47</span></td></tr>
+          <tr><td class="verb">DELETE</td><td><code>/kb/{id}?confirm=true</code></td><td>Delete, cascading to everything</td><td><span class="path">routes_kb.py:59</span></td></tr>
+          <tr><td class="verb">POST</td><td><code>/kb/{id}/documents</code></td><td>Upload (multipart); 202 + job, or the existing document if duplicate</td><td><span class="path">routes_kb.py:80</span></td></tr>
+          <tr><td class="verb">GET</td><td><code>/kb/{id}/documents</code> · <code>/status?ids=</code></td><td>List · status of up to 200 documents</td><td><span class="path">routes_kb.py:129,135</span></td></tr>
+          <tr><td class="verb">DELETE</td><td><code>/kb/{id}/documents/{doc}?confirm=true</code></td><td>Delete a document, its chunks and its file</td><td><span class="path">routes_kb.py:141</span></td></tr>
+          <tr><td class="verb">POST</td><td><code>/kb/{id}/search</code></td><td>Raw chunks, no LLM, <code>top_k</code> 1–50</td><td><span class="path">routes_kb.py:153</span></td></tr>
+          <tr><td class="verb">POST</td><td><code>/kb/{id}/chat</code></td><td>Start an answer; returns <code>events_url</code></td><td><span class="path">routes_chat.py:35</span></td></tr>
+          <tr><td class="verb">GET</td><td><code>/messages/{id}/events?from=N</code></td><td>SSE, live or replayed; honours <code>Last-Event-ID</code></td><td><span class="path">routes_chat.py:62</span></td></tr>
+          <tr><td class="verb">POST</td><td><code>/messages/{id}/stop</code></td><td>Cancel the task; the partial text is kept</td><td><span class="path">routes_chat.py:92</span></td></tr>
+          <tr><td class="verb">GET</td><td><code>/messages/{id}</code> · <code>/sessions/{id}/messages</code> · <code>/kb/{id}/sessions</code></td><td>Read chat history</td><td><span class="path">routes_chat.py:98-108</span></td></tr>
+          <tr><td class="verb">GET</td><td><code>/health</code> · <code>/health/providers</code></td><td>Database status · provider doctor</td><td><span class="path">routes_health.py:12,22</span></td></tr>
+          <tr><td class="verb">GET</td><td><code>/</code></td><td>Web UI</td><td><span class="path">main.py:80</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============================================================ FINDINGS -->
+  <section id="findings">
+    <div class="head"><h2>Findings from the code read</h2><span class="src">two bugs reproduced in memory; the rest found by reading the code</span></div>
+    <p>Ordered by how much each one would hurt. None of these are fixed yet.</p>
+
+    <div class="group-title">Bugs</div>
+    <div class="findings">
+      <div class="finding"><span class="pill bug">bug</span><div><h3>Replay after the log is gone can loop forever</h3><p>Replay renumbers events 1–4, so a client reconnecting with <code>Last-Event-ID</code> &gt; 4 gets an empty stream and EventSource retries every 2 s. <span class="path">routes_chat.py:42-59</span> · <span class="path">index.html:199-209</span></p></div></div>
+      <div class="finding"><span class="pill bug">bug</span><div><h3>500 responses lose the request id</h3><p>The catch-all handler runs outside <code>RequestIdMiddleware</code> after the contextvar was reset, so <code>meta.request_id</code> is null, even though the hint asks the user to report it. <span class="path">envelope.py:66-77</span> · <span class="path">obs.py:81-82</span></p></div></div>
+      <div class="finding"><span class="pill bug">bug</span><div><h3>Replay can report <code>complete</code> with status "streaming"</h3><p>If a streaming row has no log in this process, the replay says it's complete and <code>stop</code> cancels nothing. <span class="path">routes_chat.py:50-58</span> · <span class="path">runner.py:145-147</span></p></div></div>
+    </div>
+
+    <div class="group-title">Operational risks</div>
+    <div class="findings">
+      <div class="finding"><span class="pill risk">deploy</span><div><h3>The compose <code>full</code> profile is not runnable as-is</h3><p><code>LLM__BASE_URL</code> still points at the container's own localhost. The app container also runs an in-process worker next to the worker service. And only the worker migrates. <span class="path">docker-compose.yml:26-29</span> · <span class="path">worker.py:134</span></p></div></div>
+      <div class="finding"><span class="pill risk">resilience</span><div><h3>No recovery after startup failures</h3><p>If Postgres is down at boot, the pool is never created and every DB route returns 500 until a restart. If the orphan sweep fails, the in-process worker never starts. <span class="path">main.py:40-58</span> · <span class="path">db.py:28-31</span></p></div></div>
+      <div class="finding"><span class="pill risk">jobs</span><div><h3>No stalled-job sweeper; no SIGTERM handler</h3><p><code>heartbeat_at</code> is written but never read. A killed worker leaves jobs <code>running</code> and documents <code>processing</code> forever. Planned as task 7.2. <span class="path">worker.py:145-147</span></p></div></div>
+      <div class="finding"><span class="pill risk">scale</span><div><h3>Single process assumed in two places</h3><p>The startup orphan sweep marks <em>every</em> streaming message failed, and event logs live in memory. A second API process would break both. <span class="path">repo.py:356-363</span></p></div></div>
+      <div class="finding"><span class="pill risk">latency</span><div><h3>Ingestion competes with chat</h3><p>They share one embedder client and a 10-connection pool, there is no ingest-only semaphore (task 7.4), and chunking runs on the event loop. <code>CREATE INDEX IF NOT EXISTS</code> also runs on every ingest. <span class="path">main.py:57</span> · <span class="path">db.py:57-61</span></p></div></div>
+      <div class="finding"><span class="pill risk">retrieval</span><div><h3>Query-time check is dimension-only</h3><p>Switching <code>EMBED__MODEL</code> to another 768-d model silently corrupts retrieval. Ingest checks the model name, but search and the doctor do not. <span class="path">search.py:68</span> · <span class="path">doctor.py:69</span></p></div></div>
+      <div class="finding"><span class="pill risk">data</span><div><h3>Smaller correctness gaps</h3><p>An interrupted generation is saved as <code>done</code>, and <code>degraded</code> is never persisted. Fallback declines are fed back as history. The dedup index isn't unique, so two identical uploads at the same moment can both be stored. French, German and Spanish questions are answered in English. <span class="path">runner.py:61-65</span> · <span class="path">repo.py:317-327</span> · <span class="path">lang.py:72-77</span></p></div></div>
+    </div>
+
+    <div class="group-title">Docs vs. code</div>
+    <div class="findings">
+      <div class="finding"><span class="pill drift">drift</span><div><h3>Promised but not built yet</h3><p>The <code>session_title</code> event; the <code>make eval</code> target (<code>eval/run_eval.py</code> doesn't exist, so the eval gate in AGENTS rule 1 can't run); reranker and rewrite fallbacks (AGENTS rule 3); <code>small_llm</code> and the reranker are wired but unused in the pipeline.</p></div></div>
+      <div class="finding"><span class="pill drift">drift</span><div><h3>Wire contract details</h3><p><code>complete</code> carries extra <code>status</code>, <code>first_token_ms</code> and <code>degraded</code> fields. A <code>generating</code> status arrives after <code>references</code>. <code>complete</code> and <code>error</code> exclude each other, while a docstring says "complete → error". <code>.env.example</code> leaves out about 10 settings, such as <code>RUN_WORKER_IN_PROCESS</code> and <code>RETRIEVAL_TOP_K</code>.</p></div></div>
+    </div>
+  </section>
+
+  <footer>Built from a full read of <code>lean-rag/app</code> as of 2026-09-25 (Phases 0–1). Diagrams show the code as it is, not the plan. Where PLAN.md differs, the findings above call it out.</footer>
+</div>

@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean RAG</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
+    --accent: #2f5d50; --accent-ink: #ffffff; --warn: #9a5b00; --err: #a3261c; --chip: #eef3f1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151614; --panel: #1d1f1c; --ink: #ecece8; --muted: #9a9a93; --line: #30322e;
+            --accent: #7fb8a4; --accent-ink: #10201b; --warn: #e0a54a; --err: #ef7f73; --chip: #243029; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  /* App shell: header / main / logs stacked in a column that exactly fills the viewport.
+     Every panel scrolls on its own, so nothing ever overlaps the question box. */
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink);
+         display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  header { flex: none; display: flex; gap: 8px 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header .grow { flex: 1; }
+  select, input, button, textarea { font: inherit; color: inherit; }
+  select, input[type=text], textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  select:focus-visible, input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button.ghost[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minmax(0, 1fr); }
+  aside { min-height: 0; border-right: 1px solid var(--line); padding: 4px 16px 16px; overflow: auto; background: var(--panel); }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 8px; display: flex; align-items: center; gap: 8px; }
+  aside h2 .grow { flex: 1; }
+  aside h2 button { text-transform: none; letter-spacing: 0; font-size: 12px; padding: 2px 8px; }
+  /* Chat history */
+  #sessions { display: flex; flex-direction: column; gap: 2px; max-height: 38vh; overflow: auto; margin: 0 -8px; }
+  .sess { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  .sess:hover { background: var(--bg); }
+  .sess:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .sess[aria-current=true] { background: var(--chip); box-shadow: inset 3px 0 0 var(--accent); }
+  .sess .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .sub { display: block; font-size: 11px; color: var(--muted); }
+  .doc { font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--chip); margin-left: 4px; }
+  .badge.failed { color: var(--err); } .badge.processing, .badge.queued { color: var(--warn); }
+  .err { color: var(--err); font-size: 12px; }
+  #chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #log { flex: 1; min-height: 0; overflow: auto; padding: 16px; overscroll-behavior: contain; }
+  .msg { max-width: 820px; margin: 0 auto 16px; }
+  .msg.user { text-align: right; }
+  .msg.user .body { background: var(--chip); padding: 8px 12px; border-radius: 8px; display: inline-block; white-space: pre-wrap; text-align: left; max-width: 85%; }
+  .msg.assistant .body { white-space: pre-wrap; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .meta button { padding: 0 6px; font-size: 12px; }
+  sup.cite { color: var(--accent); cursor: pointer; font-weight: 600; }
+  details.sources { margin-top: 6px; font-size: 13px; }
+  details.sources li { margin: 4px 0; }
+  details.sources .snip { color: var(--muted); white-space: pre-wrap; display: block; max-height: 8em; overflow: auto; }
+  details.sources a { color: var(--accent); word-break: break-word; }
+  details.sources .dom { color: var(--muted); font-size: 12px; margin-left: 4px; }
+  .badge.web { color: var(--accent); font-weight: 600; }
+  #websearch { padding: 6px 10px; }
+  .status { font-size: 12px; color: var(--muted); }
+  form#ask { flex: none; display: flex; gap: 8px; align-items: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel); }
+  form#ask textarea { flex: 1; resize: none; height: 44px; max-height: 160px; line-height: 1.4; }
+  .empty { color: var(--muted); text-align: center; margin-top: 20vh; }
+  /* Logs panel: a real row of the layout (not an overlay); drag the top edge to resize. */
+  #logs { flex: none; height: var(--logs-h, 38vh); min-height: 120px; max-height: 75vh; background: var(--panel);
+          display: flex; flex-direction: column; position: relative; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  #logs[hidden] { display: none; }
+  #logs .grip { height: 6px; flex: none; cursor: ns-resize; background: var(--accent); opacity: .85; touch-action: none; }
+  #logs .grip:hover, #logs .grip.drag { opacity: 1; box-shadow: 0 0 0 1px var(--accent); }
+  #logs .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  #logs .bar b { margin-right: 4px; }
+  #logs .bar input[type=text] { width: 170px; padding: 3px 6px; }
+  #logs .bar select { padding: 3px 6px; }
+  #logs .bar .grow { flex: 1; }
+  #logs .bar button { padding: 3px 10px; font-size: 13px; }
+  #loglist { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .lr { display: grid; grid-template-columns: 92px 58px 120px 1fr 150px; gap: 8px; padding: 3px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .lr:hover { background: var(--bg); }
+  .lr .lv-WARNING { color: var(--warn); font-weight: 600; } .lr .lv-ERROR, .lr .lv-CRITICAL { color: var(--err); font-weight: 600; }
+  .lr .src, .lr .t { color: var(--muted); }
+  .lr .rid { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lr .rid:hover { text-decoration: underline; }
+  .lr .msgc { white-space: pre-wrap; word-break: break-word; }
+  .lr pre { grid-column: 1 / -1; margin: 4px 0 6px; padding: 8px; background: var(--bg); border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+  @media (max-width: 760px) {
+    header { padding: 8px 12px; }
+    header .grow { display: none; }
+    #kb, #newkb { flex: 1 1 140px; min-width: 0; }
+    /* Phone + logs open: give the space to chat and logs; the sidebar returns when logs close. */
+    body:has(#logs:not([hidden])) aside { display: none; }
+    #logs .bar { gap: 6px; padding: 6px 8px; }
+    #logs .bar input[type=text] { width: auto; flex: 1 1 120px; min-width: 0; }
+    #lg-info { display: none; }
+    main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 30vh; padding: 0 12px 12px; }
+    #sessions { max-height: none; }
+    #log { padding: 12px; }
+    form#ask { padding: 8px 12px; }
+    .lr { grid-template-columns: 92px 52px minmax(0, 1fr); gap: 6px; padding: 3px 8px; } .lr .src, .lr .rid { display: none; }
+    #logs { height: var(--logs-h, 40vh); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lean RAG</h1>
+  <select id="kb" aria-label="Knowledge base"></select>
+  <input id="newkb" type="text" placeholder="New knowledge base name" size="22" aria-label="New knowledge base name">
+  <button id="createkb" class="ghost">Create</button>
+  <span class="grow"></span>
+  <span id="health" class="status"></span>
+  <button id="logsbtn" class="ghost" aria-pressed="false" title="Show server logs (Ctrl/⌘+L)">Logs</button>
+</header>
+<main>
+  <aside>
+    <h2><span class="grow">Chats</span><button id="newchat" class="ghost" title="Start a new conversation">+ New chat</button></h2>
+    <nav id="sessions" aria-label="Chat history"></nav>
+    <h2>Upload</h2>
+    <input id="file" type="file" multiple aria-label="Upload documents">
+    <h2>Documents</h2>
+    <div id="docs"></div>
+  </aside>
+  <section id="chat">
+    <div id="log" aria-live="polite"><div class="empty">Pick or create a knowledge base, upload documents, then ask a question.</div></div>
+    <form id="ask">
+      <textarea id="q" rows="1" placeholder="Ask about your documents…" title="Enter to send · Shift+Enter for a new line" aria-label="Question"></textarea>
+      <button id="websearch" type="button" class="ghost" aria-pressed="false" title="Also search the web (self-hosted SearXNG) and cite web results">🌐</button>
+      <button id="send" type="submit">Ask</button>
+      <button id="stop" type="button" class="ghost" disabled>Stop</button>
+    </form>
+  </section>
+</main>
+<section id="logs" hidden aria-label="Server logs">
+  <div class="grip" id="lg-grip" role="separator" aria-orientation="horizontal" aria-label="Resize logs panel" title="Drag to resize"></div>
+  <div class="bar">
+    <b>Logs</b>
+    <label>level <select id="lg-level"><option value="">all</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label>
+    <label>source <select id="lg-logger"><option value="">all</option><option value="trace">pipeline traces</option><option value="app.worker">ingest worker</option><option value="app">app</option></select></label>
+    <input id="lg-rid" type="text" placeholder="request id" aria-label="Filter by request id">
+    <input id="lg-q" type="text" placeholder="search text" aria-label="Search logs">
+    <label><input id="lg-live" type="checkbox" checked> live</label>
+    <span class="grow"></span>
+    <span id="lg-info" class="status"></span>
+    <button id="lg-clear" class="ghost" title="Hide what is shown now">Clear view</button>
+    <button id="lg-close" class="ghost">Close</button>
+  </div>
+  <div id="loglist"></div>
+</section>
+<script>
+const $ = (s) => document.querySelector(s);
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+let kbId = null, sessionId = null, liveMsgId = null, es = null, pollTimer = null, pollDelay = 1500;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const body = await r.json().catch(() => ({ ok: false, error: { message: r.statusText } }));
+  if (!body.ok) throw Object.assign(new Error(body.error?.message || 'error'), { info: body.error });
+  return body.data;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+// Escape first, then turn [n] into citation superscripts: model output is never rendered as HTML.
+function renderAnswer(text) {
+  return esc(text)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+    .replace(/^#{1,4} (.+)$/gm, '<b>$1</b>')
+    .replace(/\[(\d{1,2})\]/g, '<sup class="cite" data-n="$1">[$1]</sup>');
+}
+
+async function loadHealth() {
+  try { const h = await api('/health'); $('#health').textContent = h.database.ok ? '' : 'database down'; }
+  catch { $('#health').textContent = 'API unreachable'; }
+}
+
+async function loadKbs() {
+  const kbs = await api('/kb');
+  const sel = $('#kb');
+  sel.innerHTML = kbs.map(k => `<option value="${k.id}">${esc(k.name)} (${k.document_count})</option>`).join('');
+  const saved = store.get('kb');
+  kbId = kbs.find(k => k.id === saved) ? saved : (kbs[0]?.id || null);
+  if (kbId) sel.value = kbId;
+  await onKbChange();
+}
+
+async function onKbChange() {
+  store.set('kb', kbId);
+  detach();
+  sessionId = store.get('session:' + kbId);
+  $('#log').innerHTML = '';
+  await Promise.all([loadDocs(), loadSessions()]);
+  if (sessionId) await loadSession(); else showEmpty();
+}
+function showEmpty() { $('#log').innerHTML = '<div class="empty">Ask a question about the documents in this knowledge base.</div>'; }
+
+// ---------------------------------------------------------------- Chat history (GET /kb/{id}/sessions)
+let sessions = [];
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(iso).toLocaleDateString();
+}
+async function loadSessions() {
+  if (!kbId) { sessions = []; renderSessions(); return; }
+  try { sessions = await api(`/kb/${kbId}/sessions`); } catch { sessions = []; }
+  renderSessions();
+}
+function renderSessions() {
+  $('#sessions').innerHTML = sessions.map(x => `<button type="button" class="sess" data-id="${x.id}" aria-current="${x.id === sessionId}" title="${esc(x.title || x.preview || '')}">
+      <span class="title">${esc(x.title || x.preview || 'Untitled chat')}</span>
+      <span class="sub">${ago(x.updated_at)} · ${x.turn_count} question${x.turn_count === 1 ? '' : 's'}</span></button>`).join('')
+    || '<div class="status" style="padding: 0 8px">No chats yet.</div>';
+}
+// Stop following a live answer in the view (the server keeps generating; reopening the chat resumes it).
+function detach() { if (es) { es.close(); es = null; } liveMsgId = null; setBusy(false); }
+async function openSession(id) {
+  detach();
+  sessionId = id; store.set('session:' + kbId, id);
+  renderSessions();
+  if (id) await loadSession(); else showEmpty();
+  $('#q').focus();
+}
+$('#sessions').addEventListener('click', e => { const b = e.target.closest('.sess'); if (b && b.dataset.id !== sessionId) openSession(b.dataset.id); });
+
+async function loadDocs() {
+  if (!kbId) { $('#docs').innerHTML = ''; return; }
+  const docs = await api(`/kb/${kbId}/documents`);
+  $('#docs').innerHTML = docs.map(d => `<div class="doc">${esc(d.filename)}<span class="badge ${d.status}">${d.status}</span>
+      ${d.status === 'ready' ? `<span class="badge">${d.chunk_count} chunks</span>` : ''}
+      ${d.error_message ? `<div class="err">${esc(d.error_code)}: ${esc(d.error_message)}</div>` : ''}</div>`).join('') || '<div class="status">No documents yet.</div>';
+  const pending = docs.filter(d => d.status === 'queued' || d.status === 'processing').map(d => d.id);
+  schedulePoll(pending);
+}
+
+// Poll document status at 1.5 s, backing off to 15 s while nothing changes.
+function schedulePoll(ids, lastSig = '') {
+  clearTimeout(pollTimer);
+  if (!ids.length) { pollDelay = 1500; return; }
+  pollTimer = setTimeout(async () => {
+    try {
+      const st = await api(`/kb/${kbId}/documents/status?ids=${ids.join(',')}`);
+      const sig = JSON.stringify(st.map(s => [s.id, s.status]));
+      pollDelay = sig === lastSig ? Math.min(pollDelay * 1.5, 15000) : 1500;
+      if (st.some(s => s.status === 'ready' || s.status === 'failed')) { await loadDocs(); await refreshKbCounts(); return; }
+      schedulePoll(ids, sig);
+    } catch { schedulePoll(ids, lastSig); }
+  }, pollDelay);
+}
+async function refreshKbCounts() { const cur = kbId; const kbs = await api('/kb'); $('#kb').innerHTML = kbs.map(k => `<option value="${k.id}">${esc(k.name)} (${k.document_count})</option>`).join(''); $('#kb').value = cur; }
+
+async function loadSession() {
+  let msgs;
+  try { msgs = await api(`/sessions/${sessionId}/messages`); }
+  catch { sessionId = null; store.set('session:' + kbId, null); renderSessions(); showEmpty(); return; }
+  $('#log').innerHTML = '';
+  if (!msgs.length) showEmpty();
+  for (const m of msgs) {
+    if (m.role === 'user') addUser(m.content);
+    else {
+      const el = addAssistant(m.id);
+      if (m.request_id) el.dataset.rid = m.request_id;
+      if (m.status === 'streaming') follow(m.id, el);  // resume an answer still being generated
+      else finish(el, { final_content: m.content, status: m.status, cited: m.cited, is_fallback: m.is_fallback, truncated: m.truncated, error: m.error }, m.refs);
+    }
+  }
+  scrollToEnd(true);
+}
+
+// Keep the newest text in view while streaming, unless the user has scrolled up to read.
+function nearBottom() { const l = $('#log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; }
+function scrollToEnd(force) { const l = $('#log'); if (force || nearBottom()) l.scrollTop = l.scrollHeight; }
+
+function addUser(text) {
+  if ($('#log .empty')) $('#log').innerHTML = '';
+  const d = document.createElement('div'); d.className = 'msg user'; d.innerHTML = `<div class="body">${esc(text)}</div>`;
+  $('#log').append(d); scrollToEnd(true);
+}
+function addAssistant(id) {
+  const d = document.createElement('div'); d.className = 'msg assistant'; d.dataset.id = id;
+  d.innerHTML = `<div class="status"></div><div class="body"></div><div class="sources-slot"></div><div class="meta"></div>`;
+  d._text = ''; d._refs = [];
+  const stick = nearBottom(); $('#log').append(d); scrollToEnd(stick); return d;
+}
+// Web URLs come from the internet: link only http(s), never render them as HTML.
+function webUrl(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x : null; } catch { return null; } }
+function renderSource(el, r, citedSet) {
+  const b = citedSet.has(r.n);
+  const snip = `<span class="snip">${esc(String(r.content ?? '').slice(0, 600))}</span>`;
+  if (r.source_type === 'web') {
+    const u = webUrl(r.url);
+    const title = esc(r.title || r.url);
+    const link = u ? `<a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title;
+    return `<li id="src-${el.dataset.id}-${r.n}"><span class="badge web">web</span> ${b ? '<b>' : ''}${link}${b ? '</b>' : ''}
+      <span class="dom">${esc(u ? u.hostname : '')}</span>${snip}</li>`;
+  }
+  return `<li id="src-${el.dataset.id}-${r.n}">${b ? '<b>' : ''}${esc(r.filename)} #${esc(r.chunk_index)}${b ? '</b>' : ''}
+      <span class="badge">${esc(r.score)}</span>${snip}</li>`;
+}
+function renderSources(el, refs, cited) {
+  if (!refs?.length) { el.querySelector('.sources-slot').innerHTML = ''; return; }
+  const citedSet = new Set(cited || []);
+  const nWeb = refs.filter(r => r.source_type === 'web').length;
+  el.querySelector('.sources-slot').innerHTML = `<details class="sources"><summary>${refs.length} sources${nWeb ? ` (${nWeb} web)` : ''}${cited?.length ? ` · ${cited.length} cited` : ''}</summary><ol>` +
+    refs.map(r => renderSource(el, r, citedSet)).join('') + '</ol></details>';
+}
+// Status line: KB and web search run in parallel, so track every running stage.
+const STAGE_LABEL = { searching: 'Searching documents…', web_searching: 'Searching the web…', generating: 'Writing answer…' };
+function statusText(el, d) {
+  el._running = el._running || new Set(); el._found = el._found || {};
+  if (d.state === 'running') el._running.add(d.stage);
+  else {
+    el._running.delete(d.stage);
+    if (d.stage === 'searching') el._found.kb = `Found ${d.count} passages`;
+    if (d.stage === 'web_searching') el._found.web = d.degraded ? 'web search unavailable' : `${d.count} web results`;
+  }
+  const running = [...el._running].map(s => STAGE_LABEL[s] || `${s}…`);
+  if (running.length) return running.join(' · ');
+  return d.stage === 'generating' ? '' : Object.values(el._found).join(' · ');
+}
+function finish(el, c, refs) {
+  el.querySelector('.status').textContent = '';
+  el._text = c.final_content ?? el._text;
+  el.querySelector('.body').innerHTML = renderAnswer(el._text);
+  if (refs) el._refs = refs;
+  renderSources(el, el._refs, c.cited);
+  const bits = [];
+  if (c.status === 'stopped') bits.push('stopped');
+  if (c.truncated) bits.push('truncated (length limit)');
+  if (c.is_fallback) bits.push('no matching sources');
+  for (const d of c.degraded || []) if (d.startsWith('web search:')) bits.push(`<span class="err">${esc(d)} — answered from documents only</span>`);
+  if (c.error) bits.push(`<span class="err">${esc(c.error)}</span>`);
+  if (c.total_ms) bits.push(`${(c.total_ms / 1000).toFixed(1)} s`);
+  bits.push(`<button class="ghost" title="Copy message id for support" onclick="navigator.clipboard.writeText('${el.dataset.id}')">copy id</button>`);
+  if (el.dataset.rid) bits.push(`<button class="ghost" title="Show the server logs for this answer" onclick="openLogs('${el.dataset.rid}')">logs</button>`);
+  el.querySelector('.meta').innerHTML = bits.join(' · ');
+}
+
+function follow(messageId, el) {
+  if (es) es.close();
+  liveMsgId = messageId; setBusy(true);
+  // EventSource reconnects on its own and sends Last-Event-ID, so a dropped connection resumes where it left off.
+  es = new EventSource(`/messages/${messageId}/events`);
+  const st = el.querySelector('.status');
+  es.addEventListener('init', e => { const d = JSON.parse(e.data); if (d.request_id) el.dataset.rid = d.request_id; });
+  es.addEventListener('status', e => { st.textContent = statusText(el, JSON.parse(e.data)); });
+  es.addEventListener('references', e => { el._refs = JSON.parse(e.data).references; renderSources(el, el._refs, []); });
+  es.addEventListener('answer', e => { const stick = nearBottom(); el._text += JSON.parse(e.data).delta; el.querySelector('.body').innerHTML = renderAnswer(el._text); scrollToEnd(stick); });
+  es.addEventListener('complete', e => { const stick = nearBottom(); finish(el, JSON.parse(e.data)); scrollToEnd(stick); done(); loadSessions(); });
+  es.addEventListener('error', e => {
+    if (e.data) { const d = JSON.parse(e.data); finish(el, { status: 'failed', error: `${d.message} ${d.hint || ''}` }); done(); }
+    // no data = transport error; EventSource retries automatically
+  });
+  function done() { es.close(); es = null; liveMsgId = null; setBusy(false); }
+}
+function setBusy(b) { $('#send').disabled = b; $('#stop').disabled = !b; }
+
+$('#ask').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const q = $('#q').value.trim(); if (!q || !kbId) return;
+  $('#q').value = ''; growQ(); addUser(q);
+  try {
+    const r = await api(`/kb/${kbId}/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: q, session_id: sessionId, web_search: webSearchOn }) });
+    sessionId = r.session_id; store.set('session:' + kbId, sessionId);
+    follow(r.message_id, addAssistant(r.message_id));
+    loadSessions();
+  } catch (e) { const el = addAssistant('-'); finish(el, { status: 'failed', error: `${e.message} ${e.info?.hint || ''}` }); }
+});
+// 🌐 web search toggle, remembered per browser (store wraps localStorage in try/catch).
+let webSearchOn = store.get('webSearch') === '1';
+function renderWebToggle() { $('#websearch').setAttribute('aria-pressed', String(webSearchOn)); $('#q').placeholder = webSearchOn ? 'Ask about your documents (and the web)…' : 'Ask about your documents…'; }
+$('#websearch').addEventListener('click', () => { webSearchOn = !webSearchOn; store.set('webSearch', webSearchOn ? '1' : '0'); renderWebToggle(); });
+renderWebToggle();
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#ask').requestSubmit(); } });
+// Grow the question box with its content (up to the CSS max-height, then it scrolls).
+function growQ() { const q = $('#q'); q.style.height = 'auto'; q.style.height = Math.max(44, q.scrollHeight + 2) + 'px'; }
+$('#q').addEventListener('input', growQ);
+$('#stop').addEventListener('click', async () => { if (liveMsgId) await api(`/messages/${liveMsgId}/stop`, { method: 'POST' }).catch(() => {}); });
+$('#kb').addEventListener('change', async e => { kbId = e.target.value; await onKbChange(); });
+$('#newchat').addEventListener('click', () => openSession(null));
+$('#createkb').addEventListener('click', async () => {
+  const name = $('#newkb').value.trim(); if (!name) return;
+  const kb = await api('/kb', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+  $('#newkb').value = ''; store.set('kb', kb.id); await loadKbs();
+});
+$('#file').addEventListener('change', async e => {
+  for (const f of e.target.files) {
+    const fd = new FormData(); fd.append('file', f);
+    try { await api(`/kb/${kbId}/documents`, { method: 'POST', body: fd }); }
+    catch (err) { alert(`${f.name}: ${err.message} ${err.info?.hint || ''}`); }
+  }
+  e.target.value = ''; await loadDocs(); await refreshKbCounts();
+});
+document.addEventListener('click', e => {
+  const n = e.target.closest('sup.cite')?.dataset.n; if (!n) return;
+  const msg = e.target.closest('.msg'); const det = msg.querySelector('details.sources'); if (det) det.open = true;
+  msg.querySelector(`#src-${CSS.escape(msg.dataset.id)}-${n}`)?.scrollIntoView({ block: 'center' });
+});
+
+// ---------------------------------------------------------------- Logs drawer (GET /debug/logs)
+const logs = { open: false, after: 0, timer: null, rows: 0 };
+const MAX_LOG_ROWS = 1500;
+function fmtTime(ts) { const d = new Date(ts * 1000); return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0'); }
+function logSummary(r) {
+  if (r.logger === 'trace') {
+    let s = `${r.stage} · ${r.latency_ms} ms`;
+    if (r.input_count != null || r.output_count != null) s += ` · ${r.input_count ?? '–'} → ${r.output_count ?? '–'}`;
+    if (r.top_scores?.length) s += ` · top ${r.top_scores.join(', ')}`;
+    if (r.first_token_ms != null) s += ` · first token ${r.first_token_ms} ms`;
+    if (r.finish_reason) s += ` · ${r.finish_reason}`;
+    if (r.degraded) s += ` · degraded: ${r.degraded}`;
+    if (r.error) s += ` · ERROR ${r.error}`;
+    return s;
+  }
+  const skip = new Set(['ts', 'level', 'logger', 'msg', 'request_id', 'seq', 'exc']);
+  const extra = Object.entries(r).filter(([k]) => !skip.has(k)).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`);
+  return r.msg + (extra.length ? '  ' + extra.join(' ') : '') + (r.exc ? '\n' + r.exc.split('\n').slice(-3).join('\n') : '');
+}
+function logParams() {
+  const p = new URLSearchParams({ after: logs.after, limit: 500 });
+  for (const [id, key] of [['#lg-level', 'level'], ['#lg-logger', 'logger'], ['#lg-rid', 'request_id'], ['#lg-q', 'q']]) { const v = $(id).value.trim(); if (v) p.set(key, v); }
+  return p;
+}
+async function pollLogs() {
+  clearTimeout(logs.timer);
+  if (!logs.open) return;
+  try {
+    const r = await fetch('/debug/logs?' + logParams()); const body = await r.json();
+    if (!body.ok) { $('#lg-info').textContent = r.status === 404 ? 'debug endpoints are off (DEBUG_ENDPOINTS=false)' : body.error?.message; return; }
+    const list = $('#loglist'); const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    for (const rec of body.data) {
+      const row = document.createElement('div'); row.className = 'lr';
+      row.innerHTML = `<span class="t">${fmtTime(rec.ts)}</span><span class="lv-${esc(rec.level)}">${esc(rec.level)}</span><span class="src">${esc(rec.logger)}</span>` +
+        `<span class="msgc">${esc(logSummary(rec))}</span><span class="rid" title="Filter by this request id">${esc(rec.request_id || '')}</span>`;
+      row._rec = rec; list.append(row); logs.rows++;
+    }
+    while (logs.rows > MAX_LOG_ROWS) { list.firstElementChild.remove(); logs.rows--; }
+    logs.after = body.meta.last_seq;
+    let empty = list.querySelector('.lg-empty');
+    if (!logs.rows && !empty) { empty = document.createElement('div'); empty.className = 'lg-empty status'; empty.style.padding = '12px';
+      empty.textContent = 'No matching records in memory. The buffer holds the last ' + body.meta.capacity + ' records since the server started; older ones are in ' + (body.meta.log_file || 'the server stdout') + '.'; list.append(empty); }
+    if (logs.rows && empty) empty.remove();
+    $('#lg-info').textContent = `${logs.rows} shown · ${body.meta.buffered}/${body.meta.capacity} buffered` + (body.meta.log_file ? ` · file ${body.meta.log_file}` : '');
+    if (atBottom) list.scrollTop = list.scrollHeight;
+  } catch (e) { $('#lg-info').textContent = 'cannot reach the server'; }
+  if ($('#lg-live').checked) logs.timer = setTimeout(pollLogs, 1500);
+}
+function resetLogs() { logs.after = 0; logs.rows = 0; $('#loglist').innerHTML = ''; pollLogs(); }
+function openLogs(rid) {
+  if (rid !== undefined) $('#lg-rid').value = rid;
+  const stick = nearBottom();
+  logs.open = true; $('#logs').hidden = false; $('#logsbtn').setAttribute('aria-pressed', 'true'); scrollToEnd(stick);
+  store.set('logs-open', '1'); resetLogs();
+}
+function closeLogs() { logs.open = false; $('#logs').hidden = true; $('#logsbtn').setAttribute('aria-pressed', 'false'); store.set('logs-open', null); clearTimeout(logs.timer); }
+// Drag the top edge of the logs panel to resize it; the chat area shrinks to match (never covered).
+function setLogsHeight(px) {
+  const h = Math.round(Math.min(Math.max(px, 120), window.innerHeight * 0.75));
+  document.documentElement.style.setProperty('--logs-h', h + 'px'); return h;
+}
+{ const saved = Number(store.get('logs-h')); if (saved) setLogsHeight(saved); }
+$('#lg-grip').addEventListener('pointerdown', e => {
+  const grip = e.currentTarget; grip.setPointerCapture(e.pointerId); grip.classList.add('drag');
+  const startY = e.clientY, startH = $('#logs').offsetHeight, stick = nearBottom();
+  const move = ev => { setLogsHeight(startH + (startY - ev.clientY)); scrollToEnd(stick); };
+  const up = () => { grip.classList.remove('drag'); grip.removeEventListener('pointermove', move); store.set('logs-h', $('#logs').offsetHeight); };
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up, { once: true }); grip.addEventListener('pointercancel', up, { once: true });
+});
+window.openLogs = openLogs;
+$('#logsbtn').addEventListener('click', () => logs.open ? closeLogs() : openLogs());
+$('#lg-close').addEventListener('click', closeLogs);
+$('#lg-clear').addEventListener('click', () => { $('#loglist').innerHTML = ''; logs.rows = 0; });
+$('#lg-live').addEventListener('change', () => { if ($('#lg-live').checked) pollLogs(); });
+for (const id of ['#lg-level', '#lg-logger']) $(id).addEventListener('change', resetLogs);
+for (const id of ['#lg-rid', '#lg-q']) { let t; $(id).addEventListener('input', () => { clearTimeout(t); t = setTimeout(resetLogs, 300); }); }
+$('#loglist').addEventListener('click', e => {
+  const rid = e.target.closest('.rid'); const row = e.target.closest('.lr'); if (!row) return;
+  if (rid && rid.textContent) { $('#lg-rid').value = rid.textContent; resetLogs(); return; }
+  const pre = row.querySelector('pre');
+  if (pre) pre.remove(); else { const p = document.createElement('pre'); p.textContent = JSON.stringify(row._rec, null, 2); row.append(p); }
+});
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); logs.open ? closeLogs() : openLogs(); } });
+if (store.get('logs-open')) openLogs();
+loadHealth(); loadKbs().catch(e => { $('#log').innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

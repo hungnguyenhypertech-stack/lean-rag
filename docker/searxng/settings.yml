@@ -1,0 +1,18 @@
+# SearXNG for lean-rag web search (`make searxng-up`, host port 8888).
+# Only the overrides lean-rag needs; everything else comes from SearXNG's defaults.
+use_default_settings: true
+
+server:
+  # Local development only. SearXNG refuses to start with its default key.
+  # Override without editing this file: SEARXNG_SECRET=<random> make searxng-up
+  secret_key: "lean-rag-local-dev-only-change-me"
+  # The bot limiter needs Redis/Valkey and blocks programmatic clients like lean-rag.
+  # Keep it off, and never expose this instance publicly.
+  limiter: false
+  image_proxy: false
+
+search:
+  # lean-rag calls GET /search?format=json; without `json` here SearXNG answers 403.
+  formats:
+    - html
+    - json

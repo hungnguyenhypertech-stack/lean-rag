@@ -1,0 +1,53 @@
+[project]
+name = "lean-rag"
+version = "0.1.0"
+description = "Lightweight, org-ready RAG service (grounded Q&A with citations), porting core ideas from WeKnora."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "httpx>=0.28",
+    "anthropic>=0.70",
+    "asyncpg>=0.30",
+    "pgvector>=0.3",
+    "numpy>=2.1",
+    "pyyaml>=6.0",
+    "python-multipart>=0.0.12",
+    "markitdown[docx,pptx,xlsx]>=0.1",
+    "pymupdf4llm>=0.0.17",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "db: needs a running Postgres (make db-up); skipped otherwise",
+    "live: calls a real provider; skipped unless LIVE_PROVIDERS=1",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ASYNC109", "ASYNC110"]
+"labs/*" = ["ASYNC240"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["app.providers.base.GenOptions", "GenOptions", "fastapi.File", "fastapi.Query", "fastapi.Header"]

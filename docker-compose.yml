@@ -1,0 +1,68 @@
+name: lean-rag
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16  # ships pgvector >= 0.8 (needed for hnsw.iterative_scan)
+    environment:
+      POSTGRES_USER: leanrag
+      POSTGRES_PASSWORD: leanrag
+      POSTGRES_DB: leanrag
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leanrag"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # `docker compose --profile full up` runs everything in containers.
+  app:
+    profiles: ["full"]
+    build: .
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://leanrag:leanrag@postgres:5432/leanrag
+      # Ollama on the host machine
+      EMBED__BASE_URL: ${EMBED__BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads:/app/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    profiles: ["full"]
+    build: .
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://leanrag:leanrag@postgres:5432/leanrag
+      EMBED__BASE_URL: ${EMBED__BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+    volumes:
+      - uploads:/app/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Web search (Feature W): `make searxng-up`, then WEB_SEARCH__BASE_URL=http://localhost:8888.
+  # From the `full` profile's app container use WEB_SEARCH__BASE_URL=http://searxng:8080.
+  searxng:
+    profiles: ["web"]
+    image: searxng/searxng
+    ports:
+      - "8888:8080"
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8888/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    volumes:
+      - ./docker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:
