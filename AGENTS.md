@@ -10,7 +10,9 @@ make install      # uv sync
 make dev          # Postgres (docker, :5433) + migrations + API on :8000 with reload
 make worker       # ingestion worker (Phase 1+)
 make test         # unit tests; DB tests auto-skip if Postgres is down
-make eval         # retrieval + generation scorecard → eval/reports/ (Phase 2+)
+make eval         # full scorecard (retrieval + answers + LLM judge) → eval/reports/; ARGS="--label x --compare latest"
+make eval-retrieval  # retrieval-only scorecard, seconds, no LLM
+make eval-gate    # full scorecard vs the latest report; exit 1 on a gate regression
 make doctor       # provider availability, embedding dim vs index, fix-it hints
 make searxng-up   # optional: self-hosted SearXNG on :8888 for web search (WEB_SEARCH__BASE_URL)
 ```
@@ -20,7 +22,8 @@ Copy `.env.example` → `.env` to choose providers (local Ollama by default; Ant
 ## Harness rules
 
 1. **Eval gate.** Any change to chunking, retrieval, rerank or prompts must run `make eval` and paste the
-   before/after table in the PR. A regression in recall@10, faithfulness or citation validity blocks the merge.
+   before/after table in the PR (`make eval ARGS="--compare <before>.json"` writes it). A regression in recall@10,
+   faithfulness or citation validity blocks the merge (`make eval-gate`). How the metrics work: `eval/README.md`.
 2. **Trace every stage.** Wrap each pipeline stage in `app.obs.trace_stage(...)`; it logs `request_id`, `stage`,
    `input_count`, `output_count`, `latency_ms` and the top-3 scores only (never full texts).
 3. **Degrade, don't fail.** Empty search → fallback; reranker down → fused scores; rewrite fails → original query.
@@ -52,7 +55,9 @@ Copy `.env.example` → `.env` to choose providers (local Ollama by default; Ant
 - Web search is **per request and off by default**: `POST /kb/{id}/chat {"question", "web_search": true}`. If the server
   has no `WEB_SEARCH__BASE_URL`, that request fails with `web_search.disabled` (HTTP 400) and a hint.
 - `references[]`: one numbering, KB hits first, then web hits. Every item has `n` and `source_type`:
-  `"kb"` → `{n, source_type, chunk_id, document_id, filename, chunk_index, score, content}`;
+  `"kb"` → `{n, source_type, chunk_id, document_id, filename, chunk_index, score, content, header_path?}`
+  (`header_path` = the section breadcrumb, `"Policy > 2. Leave"`, when the chunker found one; with parent-child
+  chunking `content` is the parent section and `chunk_id` the parent's id);
   `"web"` → `{n, source_type, url, title, engine, content, score?, published_at?}` (`content` is the engine's snippet).
   `cited[]` numbers refer to this list. The fallback happens only when KB **and** web are both empty.
 
@@ -79,4 +84,10 @@ Copy `.env.example` → `.env` to choose providers (local Ollama by default; Ant
 - Errors raised to clients are `app.api.errors.AppError` subclasses with a stable `type` and a `hint`.
 - Raw SQL via asyncpg; schema changes are new numbered files in `app/store/migrations/` (never edit an applied one).
 - Unicode: normalize document and query text to NFC before indexing or matching.
+- Chunking (`app/ingest/chunk/`): every tier keeps `content[prefix_len:] == text[start_at:end_at]` (the body is an
+  exact slice of the normalized document; `prefix` is only a carried table header). What is embedded is
+  `index_text`, what the LLM sees is `content`. Parent rows (parent-child) have `chunk_type='parent'`, no embedding,
+  a negative `chunk_index`; search resolves child hits to them. `POST /chunker/preview` shows tier, reasons, chunks.
+- Eval: golden items label evidence as verbatim quotes, never chunk ids. Run concurrent evals on different
+  databases (`EVAL_DATABASE_URL`): each eval process runs a worker that claims any queued ingest job.
 - Keep lab notes in `labs/NN-topic.md`: hypothesis → setup → numbers → conclusion.

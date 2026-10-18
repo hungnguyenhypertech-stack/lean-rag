@@ -101,9 +101,21 @@ class Settings(BaseSettings):
     debug_endpoints: bool = True  # GET /debug/logs; turn off (or put behind auth) outside dev
     default_language: str = "vi"
 
-    # Ingestion
-    chunk_size: int = 800
-    chunk_overlap: int = 100
+    # Ingestion — chunking (Phase 3; app/ingest/chunk/strategy.py). Changing any of these needs `make eval`
+    # (harness rule 1) and only affects documents indexed afterwards.
+    # Defaults chosen by Lab 3 (labs/03-chunking.md): auto tiers + parent-child 128/512 tokens + context header.
+    chunk_strategy: Literal["fixed", "recursive", "heading", "auto"] = "auto"
+    chunk_size: int = 800  # chars
+    chunk_overlap: int = 100  # chars
+    chunk_size_tokens: int = 0  # > 0: size in tokens instead (per-document chars-per-token below)
+    chunk_parent_child: bool = True  # embed small children, send their parent section to the LLM
+    chunk_child_tokens: int = 128
+    chunk_parent_tokens: int = 512
+    chunk_table_header: bool = True  # repeat a table's header row in chunks that start mid-table
+    chunk_context_header: bool = True  # embed "title > header path" + content instead of content alone
+    # Calibrated for the default local embedder (nomic-embed-text, BERT WordPiece) — `make lab3`.
+    chunk_chars_per_token_vi: float = 2.4
+    chunk_chars_per_token_en: float = 4.2
     worker_concurrency: int = 2
     run_worker_in_process: bool = True  # dev convenience; docker compose runs a separate worker
 

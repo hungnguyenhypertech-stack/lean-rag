@@ -14,6 +14,7 @@ import uuid
 import asyncpg
 
 from app.config import Settings, get_settings
+from app.ingest.chunk.strategy import ChunkConfig
 from app.ingest.index import IngestError, ingest_document
 from app.obs import new_request_id, request_id_var, setup_logging
 from app.providers.base import Embedder
@@ -97,8 +98,7 @@ class Worker:
             n = await ingest_document(
                 uuid.UUID(str(doc_id)),
                 self.embedder,
-                chunk_size=self.settings.chunk_size,
-                chunk_overlap=self.settings.chunk_overlap,
+                ChunkConfig.from_settings(self.settings),
                 on_stage=on_stage,
             )
             await repo.finish_job(pool, job_id)

@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app.api import routes_chat, routes_debug, routes_health, routes_kb
+from app.api import routes_chat, routes_chunker, routes_debug, routes_health, routes_kb
 from app.api.envelope import install_error_handlers
 from app.api.upload_limit import UploadLimitMiddleware
 from app.config import Settings, get_settings
@@ -76,6 +76,7 @@ def create_app(
     app.include_router(routes_health.router)
     app.include_router(routes_kb.router)
     app.include_router(routes_chat.router)
+    app.include_router(routes_chunker.router)
     if settings.debug_endpoints:
         app.include_router(routes_debug.router)
 

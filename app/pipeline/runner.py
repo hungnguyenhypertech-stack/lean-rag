@@ -31,6 +31,11 @@ def _rewrite_for_kb(c: ChatContext) -> bool:
     return c.settings.rewrite.enabled and c.settings.rewrite.for_kb
 
 
+def retrieval_pipeline() -> Pipeline:
+    """The KB-retrieval part of a KB-only turn (no web, no prompt, no LLM answer): what `make eval` scores."""
+    return Builder().add_if(_rewrite_for_kb, Rewrite()).add(VectorSearch()).build()
+
+
 def default_pipeline() -> Pipeline:
     # KB-only turns (the default) run exactly the Phase 1 chain; `REWRITE__FOR_KB` (off) is the wired
     # switch for rewriting the KB query too. Web turns fan out: KB search ∥ (rewrite → web search).

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import astuple, dataclass
 from typing import Any
 
 import asyncpg
@@ -188,14 +189,37 @@ async def document_titles(kb_id: str, limit: int = 50) -> list[str]:
 # ---------------------------------------------------------------- chunks
 
 
-async def replace_chunks(conn: asyncpg.Connection, kb_id: uuid.UUID, doc_id: uuid.UUID, rows: list[tuple]) -> None:
-    """rows: (chunk_index, content, index_text, start_at, end_at, embedding(HalfVector), dim, model)."""
+@dataclass(frozen=True)
+class ChunkRow:
+    """One `chunks` row. Parents (parent-child chunking) have no embedding and a negative chunk_index."""
+
+    id: uuid.UUID
+    chunk_index: int
+    content: str
+    index_text: str
+    start_at: int
+    end_at: int
+    parent_id: uuid.UUID | None = None
+    chunk_type: str = "text"
+    metadata: str = "{}"  # JSON text
+    embedding: Any = None  # HalfVector
+    dim: int | None = None
+    embedding_model: str | None = None
+
+
+_CHUNK_COLUMNS = [
+    "id", "chunk_index", "content", "index_text", "start_at", "end_at", "parent_id", "chunk_type", "metadata",
+    "embedding", "dim", "embedding_model", "kb_id", "document_id",
+]  # fmt: skip
+
+
+async def replace_chunks(conn: asyncpg.Connection, kb_id: uuid.UUID, doc_id: uuid.UUID, rows: list[ChunkRow]) -> None:
+    """Atomically (inside the caller's transaction) replace a document's chunks. Parents must come before
+    the children that point at them."""
     await conn.execute("DELETE FROM chunks WHERE document_id = $1", doc_id)
     await conn.copy_records_to_table(
-        "chunks",
-        records=[(uuid.uuid4(), kb_id, doc_id, *r) for r in rows],
-        columns=["id", "kb_id", "document_id", "chunk_index", "content", "index_text", "start_at", "end_at", "embedding", "dim", "embedding_model"],
-    )  # fmt: skip
+        "chunks", records=[(*astuple(r), kb_id, doc_id) for r in rows], columns=_CHUNK_COLUMNS
+    )
 
 
 # ---------------------------------------------------------------- jobs
