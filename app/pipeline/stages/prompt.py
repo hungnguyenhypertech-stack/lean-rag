@@ -113,6 +113,7 @@ class References:
                 "chunk_index": h.chunk_index,
                 "score": round(h.score, 4),
                 "content": h.content,
+                **({"header_path": h.header_path} if h.header_path else {}),
             }
             for i, h in enumerate(ctx.hits, start=1)
         ]

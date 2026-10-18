@@ -6,18 +6,12 @@ merge neighbours by exact offsets.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from app.ingest.chunk.types import Chunk
+
+__all__ = ["Chunk", "chunk_fixed"]
 
 # Preferred cut points, best first. We look back from the hard limit for the best one.
 _BREAKS = ("\n\n", "\n", ". ", "? ", "! ", "; ", ", ", " ")
-
-
-@dataclass(frozen=True)
-class Chunk:
-    index: int
-    content: str
-    start_at: int
-    end_at: int
 
 
 def _find_cut(text: str, start: int, hard_end: int, min_len: int) -> int:

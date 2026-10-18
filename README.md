@@ -26,6 +26,7 @@ open http://localhost:8000          # web UI: create a KB, upload, ask
 | `POST /kb` · `GET /kb` · `DELETE /kb/{id}?confirm=true` | knowledge bases |
 | `POST /kb/{id}/documents` (multipart `file`) · `GET /kb/{id}/documents` · `GET /kb/{id}/documents/status?ids=` | upload + ingestion status |
 | `POST /kb/{id}/search` `{query, top_k}` | raw chunks, no LLM |
+| `POST /chunker/preview` `{text, filename?, strategy?, size?, …}` · `POST /chunker/preview/file` (multipart) | how a document would be chunked: winning tier, rejected tiers + reasons, chunks with offsets and header paths (nothing is indexed) |
 | `POST /kb/{id}/chat` `{question, session_id?, web_search?}` → `events_url` | start an answer; `web_search: true` also searches the web (off by default, needs SearXNG — else `web_search.disabled`) |
 | `GET /messages/{id}/events?from=N` (SSE, `Last-Event-ID`) | follow / resume an answer |
 | `POST /messages/{id}/stop` | stop; partial text is kept |
@@ -52,6 +53,15 @@ If the doctor reports 0 results, it lists SearXNG's `unresponsive_engines` (CAPT
 To use Claude instead, set `LLM__KIND=anthropic`, `LLM__MODEL=claude-sonnet-5`, `LLM__API_KEY=...`
 (and optionally `SMALL_LLM__KIND=anthropic`, `SMALL_LLM__MODEL=claude-haiku-4-5`).
 
+## Evaluation
+
+```bash
+make eval-retrieval                                  # seconds: recall@k, MRR, nDCG on eval/golden.jsonl
+make eval ARGS="--label my-change --compare latest"  # + answers, LLM judge, citation checks, latency
+```
+
+Reports go to `eval/reports/` (markdown + JSON). Metrics, golden-set format and how to add items: [`eval/README.md`](eval/README.md).
+
 ## Logs & debugging
 
 Every record is one JSON line with a `request_id`; pipeline stages use logger `trace`
@@ -71,5 +81,6 @@ Every record is one JSON line with a `request_id`; pipeline stages use logger `t
 | 0 | Foundations: config, envelope/errors, providers + doctor, schema, Lab 0 | done |
 | 1 | Naive RAG end to end, streaming UX skeleton (web UI at `/`) | done — Lab 1 on real docs pending |
 | W | Web search (SearXNG) + query rewriter, per request, off by default | done — Lab W pending |
-| 2 | Evaluation harness | next |
-| 3–7 | Chunking, hybrid, rerank, conversation, hardening | planned |
+| 2 | Evaluation harness: golden set, retrieval + judge metrics, citation/decline checks, reports, EXPLAIN test, Lab 2 | done |
+| 3 | Structure-aware chunking: profiler → heading → recursive → fixed, validator, table header carry, parent-child, preview endpoint, Lab 3 | done |
+| 4–7 | Hybrid, rerank, conversation, hardening | planned |

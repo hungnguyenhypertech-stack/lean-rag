@@ -12,6 +12,22 @@ import pytest
 
 from app.providers.base import ChatMessage, Completion, GenOptions, RerankResult, StreamChunk, Usage, WebHit
 
+
+def _import_without_env_leak() -> None:
+    """markitdown → magika calls `load_dotenv()` at import, copying `.env` into `os.environ`; tests that build
+    `Settings(_env_file=None)` would then see the developer's `.env` depending on test order. Import it once
+    here and drop exactly the keys it added."""
+    before = set(os.environ)
+    try:
+        import markitdown  # noqa: F401
+    except ImportError:
+        return
+    for key in set(os.environ) - before:
+        del os.environ[key]
+
+
+_import_without_env_leak()
+
 ADMIN_DSN = os.environ.get("TEST_ADMIN_DATABASE_URL", "postgresql://leanrag:leanrag@localhost:5433/leanrag")
 TEST_DSN = os.environ.get("TEST_DATABASE_URL", "postgresql://leanrag:leanrag@localhost:5433/leanrag_test")
 

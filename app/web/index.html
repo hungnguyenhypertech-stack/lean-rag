@@ -300,7 +300,8 @@ function renderSource(el, r, citedSet) {
     return `<li id="src-${el.dataset.id}-${r.n}"><span class="badge web">web</span> ${b ? '<b>' : ''}${link}${b ? '</b>' : ''}
       <span class="dom">${esc(u ? u.hostname : '')}</span>${snip}</li>`;
   }
-  return `<li id="src-${el.dataset.id}-${r.n}">${b ? '<b>' : ''}${esc(r.filename)} #${esc(r.chunk_index)}${b ? '</b>' : ''}
+  const path = r.header_path ? ` <span class="dom">${esc(r.header_path.split(' > ').slice(-2).join(' › '))}</span>` : '';
+  return `<li id="src-${el.dataset.id}-${r.n}">${b ? '<b>' : ''}${esc(r.filename)} #${esc(r.chunk_index)}${b ? '</b>' : ''}${path}
       <span class="badge">${esc(r.score)}</span>${snip}</li>`;
 }
 function renderSources(el, refs, cited) {

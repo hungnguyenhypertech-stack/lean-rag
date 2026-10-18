@@ -43,7 +43,8 @@ def parse_sse(text: str) -> list[dict]:
 async def app_client(pg, tmp_path) -> AsyncIterator[tuple]:
     settings = Settings(
         _env_file=None, log_file="", database_url=TEST_DSN, upload_dir=str(tmp_path / "uploads"), max_upload_mb=1,
-        chunk_size=120, chunk_overlap=20, retrieval_top_k=3,
+        chunk_size=120, chunk_overlap=20, retrieval_top_k=3, chunk_strategy="fixed", chunk_parent_child=False,
+        chunk_context_header=False,  # Phase 1 flow: fixed-size chunks
     )  # fmt: skip
     llm = FakeLLM(text="Employees get 12 days [1] of leave [9].")
     providers = Providers(llm=llm, small_llm=llm, embedder=FakeEmbedder(dim=64), reranker=None)

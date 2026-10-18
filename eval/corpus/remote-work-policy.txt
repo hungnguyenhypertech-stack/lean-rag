@@ -1,0 +1,49 @@
+SAOMAI TECH
+REMOTE AND HYBRID WORK POLICY (HR-POL-031)
+Effective date: 1 April 2026. Owner: People & Culture.
+
+
+1. PURPOSE
+
+This policy sets out when and how employees may work away from the office. It aims to keep teams productive and connected while giving employees flexibility. It does not change working hours, leave entitlements or performance expectations.
+
+
+2. ELIGIBILITY
+
+2.1 Employees who have passed probation may work remotely up to 2 days per week, agreed with their direct manager. The remote days are fixed per team at the start of each quarter.
+
+2.2 Employees on probation, interns, and roles that require physical presence (reception, facilities, data-centre operations) are not eligible for regular remote work.
+
+2.3 A manager may temporarily suspend remote work for an employee whose performance rating is "Needs improvement", for at most one quarter at a time.
+
+
+3. WORKING HOURS AND AVAILABILITY
+
+3.1 Remote employees follow the standard working hours. Core hours, during which everyone must be reachable on Microsoft Teams, are 10:00 to 15:00 (Vietnam time).
+
+3.2 Cameras should be on for team meetings unless the connection is poor. Status in Teams must reflect real availability.
+
+3.3 Remote employees must be able to reach the office within half a working day if their manager requests an in-person meeting.
+
+
+4. EQUIPMENT, ALLOWANCE AND SECURITY
+
+4.1 Employees eligible for remote work receive an internet allowance of 300,000 VND per month, paid with salary.
+
+4.2 Company data may only be accessed through the company VPN on a company laptop. Public Wi-Fi may be used only with the VPN switched on. Printing confidential documents at home is not allowed.
+
+4.3 Employees are responsible for a safe home workspace. The company does not reimburse furniture, but ergonomic chairs can be borrowed from the Administration team for up to 12 months.
+
+
+5. WORKING FROM ABROAD
+
+5.1 Working from another country requires written approval from the HR Director at least 15 working days in advance, because of tax, labour-law and data-protection rules.
+
+5.2 Working from abroad is limited to 20 working days per calendar year, in at most two periods.
+
+5.3 Working from countries under international sanctions is never allowed.
+
+
+6. REVIEW
+
+This policy is reviewed every year in March. Questions go to hr@saomai.example.

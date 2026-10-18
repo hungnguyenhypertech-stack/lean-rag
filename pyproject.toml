@@ -48,6 +48,7 @@ ignore = ["E501"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ASYNC109", "ASYNC110"]
 "labs/*" = ["ASYNC240"]
+"eval/*" = ["ASYNC240"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["app.providers.base.GenOptions", "GenOptions", "fastapi.File", "fastapi.Query", "fastapi.Header"]

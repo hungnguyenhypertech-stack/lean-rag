@@ -123,6 +123,7 @@ Uploaded files live in `data/uploads/` and logs in `data/logs/`. Neither is part
 | `embedding.dimension_mismatch` | You changed `EMBED__MODEL` after indexing. Create a new KB, or re-upload the documents |
 | Port already in use | `lsof -iTCP:8000 -sTCP:LISTEN` (or 5433 / 8888), then stop that process |
 | Slow first answer | Ollama loads the model on first use (tens of seconds). Keep `LLM__NO_THINK_BODY` set for gemma |
+| Answers stop after a word or two, `truncated: true` | The prompt filled the model's context window (Ollama serves gemma4:e4b with 4096 tokens) — happens with a large `RETRIEVAL_TOP_K` or large chunks/parents (`labs/02-eval-baseline.md`). Lower them, or raise the window: quit Ollama, `launchctl setenv OLLAMA_CONTEXT_LENGTH 8192`, reopen Ollama, then check `curl -s localhost:11434/api/ps` (`context_length`). More context uses more RAM |
 
 ## Security notes (read before sharing the machine's network)
 
